@@ -5,9 +5,16 @@ on:
     tags:
       - 'deploy-*'
 
+permissions:
+  contents: read
+  packages: write
+
 jobs:
-  image:
-    runs-on: ubuntu-lastest
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
     steps:
       - uses: actions/checkout@v4
 
@@ -15,14 +22,28 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
       - name: Test
-        run: ./gradlew test
+        run: ./gradlew test --no-daemon
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set lowercase owner
+        id: meta
+        run: echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
       - name: Login GHCR
         uses: docker/login-action@v3
         with:
-          registry: ghcr.com
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
@@ -30,6 +51,10 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ./app
-          file: Dockerfile
+          file: ./app/Dockerfile
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/shoplite-api:${{ github.ref_name }}
+          build-args: |
+            APP_VERSION=${{ github.ref_name }}
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/shoplite-api:${{ github.ref_name }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/shoplite-api:latest
